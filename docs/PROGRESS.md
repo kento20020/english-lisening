@@ -3,6 +3,14 @@
 Claude Duet や Claude Code から頼んだ作業の、今の状態と次にやることを新しい順に残します。
 Claude Code で続きを始めるときは、まずこのファイルと `docs/decisions.md`・`docs/roadmap.md` を読んでください。
 
+## 2026-12-02　作業環境の点検（Claude Code から）
+
+コードは変えていない。`CLAUDE.md`（地図・コマンド・共同作業の決まり）を足した。
+
+- **ブランチの状態：** 既定は `claude/serene-gauss-cpqufn`（GitHub Pages もここから）。`main` は既定より5コミット遅れで、進みは無い。教材づくりの `claude/listening-content` は既定より2進み・1遅れ（まだ未マージ）。
+- **未決：** `docs/decisions.md` は「`main` で管理する」だが、実際の既定は `claude/serene-gauss-cpqufn`。どちらに寄せるか Ken が決める。
+- **公開リポジトリ：** `docs/decisions.md` に「公開前に非公開にする」とあるが、今はまだ公開（Cloudflare への移行は未着手）。
+
 ## 2026-11-26　リスニング教材づくりの仕組みを追加（ブランチ `claude/listening-content`）
 
 英文を書いたファイルから、お手本の音声と時刻のデータと、Speak Back で読み込めるプロジェクトファイルを作る仕組みを、新しいフォルダ `tools/content/` に作った。既存のファイルは変えていない。既定ブランチにはまだ入れていない。
