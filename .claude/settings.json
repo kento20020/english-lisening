@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(cd app && npm run build)",
+      "Bash(git status*)", "Bash(git diff*)", "Bash(git log*)", "Bash(git show*)",
+      "Bash(git branch*)", "Bash(git add *)", "Bash(git commit *)", "Bash(git fetch*)",
+      "Bash(git switch -c claude/*)", "Bash(git push -u origin claude/*)"
+    ],
+    "ask": [
+      "Bash(*npm ci*)",
+      "Bash(*npx cap*)",
+      "Bash(*npm run sync*)",
+      "Bash(gh pr merge*)", "Bash(gh secret*)", "Bash(gh workflow run*)",
+      "Bash(gh api *merge*)", "Bash(gh api *DELETE*)",
+      "Bash(git push*--force*)", "Bash(git push* -f*)", "Bash(git push*--delete*)",
+      "Bash(git push*claude/serene-gauss-cpqufn*)"
+    ],
+    "deny": [
+      "Read(./.env)", "Read(./.env.*)", "Read(./.dev.vars)", "Read(./.dev.vars.*)",
+      "Bash(*cat*.env*)", "Bash(*cat*.dev.vars*)"
+    ]
+  }
+}
