@@ -58,6 +58,8 @@
   #status{font-size:15px;margin-bottom:10px;min-height:22px}
   #timer{font-variant-numeric:tabular-nums;color:var(--rec);font-weight:700}
   .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .takes{align-items:center;gap:6px}
+  .takes .muted{font-size:12px}
   #meter{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:10px 0 12px}
   #meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .05s}
   #mineArea{display:none;margin-top:16px}
@@ -161,6 +163,11 @@
           <button id="toggleMine" class="primary" disabled>▶ 再生 <kbd>O</kbd></button>
           <button id="playMine" disabled>↺ 最初から <kbd>P</kbd></button>
           <button id="saveBtn" disabled>★ 保存 <kbd>S</kbd></button>
+          <span id="takeNav" class="takes" style="display:none">
+            <button id="prevTake" class="small" title="ひとつ前の録音に戻す（Ctrl+Z）">↶ 戻す</button>
+            <span id="takePos" class="muted"></span>
+            <button id="nextTake" class="small" title="新しい録音へ進む（Ctrl+Y）">進む ↷</button>
+          </span>
           <span class="grp">速度
             <select id="mineRate">
               <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
@@ -231,7 +238,7 @@
   </section>
 
   <div class="help">
-    ショートカット：<kbd>Space</kbd> 録音／停止　<kbd>O</kbd> 自分の声 再生／停止　<kbd>P</kbd> 自分の声を最初から　<kbd>S</kbd> 保存
+    ショートカット：<kbd>Space</kbd> 録音／停止　<kbd>O</kbd> 自分の声 再生／停止　<kbd>P</kbd> 自分の声を最初から　<kbd>S</kbd> 保存　<kbd>Ctrl</kbd>+<kbd>Z</kbd> 前の録音に戻す（5回まで）
     <kbd>Enter</kbd> お手本 再生／一時停止　<kbd>M</kbd> 印をつける　<kbd>N</kbd> 選択中の印に名前　<kbd>1</kbd>〜<kbd>9</kbd> その印から再生<br>
     <kbd>←</kbd><kbd>→</kbd> 3秒移動　<kbd>,</kbd><kbd>.</kbd> 速度 遅く／速く　<kbd>↑</kbd><kbd>↓</kbd> お手本の音量　<kbd>[</kbd><kbd>]</kbd> 前／次の音源<br>
     ヒント：お手本と同時に録音するときはイヤホンを使うと、お手本の音が録音に入りません。データはこのブラウザの中に保存されます。大事なプロジェクトは「書き出し」でバックアップしてください。
@@ -436,9 +443,10 @@ async function ensureMic(){
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
     analyser=getCtx().createAnalyser(); analyser.fftSize=512;
     getCtx().createMediaStreamSource(stream).connect(analyser);
-    meterLoop(); return true;
+    if(!meterOn){ meterOn=true; meterLoop(); } return true;
   }catch(e){ $('status').textContent='マイクを使えませんでした。ブラウザのマイク許可を確認してください。'; return false; }
 }
+let meterOn=false; // メーターの描画は1本だけ（マイクを取り直しても増やさない）
 function meterLoop(){
   const d=new Uint8Array(analyser.fftSize);
   (function f(){
@@ -447,13 +455,26 @@ function meterLoop(){
     requestAnimationFrame(f);
   })();
 }
+// 録音が終わったらマイクを放す。つかんだままだと、スマホでは再生の音が受話口（小さい音）から出て聞こえにくい
+function releaseMic(){ if(stream){ try{ stream.getTracks().forEach(t=>t.stop()); }catch(e){} stream=null; } }
+// ボタンを押した瞬間に一度だけ無音を鳴らしておくと、録音のあとの自動再生をブラウザが止めなくなる（iPhone の Safari など）
+const SILENT_WAV='data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+let mineUnlocked=false;
+function unlockMine(){
+  if(mineUnlocked||lastUrl) return; mineUnlocked=true;
+  try{ mine.src=SILENT_WAV; const p=mine.play(); if(p) p.then(()=>mine.pause()).catch(()=>{ mineUnlocked=false; }); }catch(e){}
+}
+let recStarting=false;
 async function toggleRec(){
   if(recorder && recorder.state==='recording'){ recorder.stop(); return; }
-  if(!await ensureMic()) return;
+  if(recStarting) return; recStarting=true;
+  unlockMine();
+  try{ if(!await ensureMic()) return; } finally { recStarting=false; }
   if(actx&&actx.state==='suspended') actx.resume();
   mine.pause(); chunks=[];
   const mime=pickMime();
-  recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined);
+  try{ recorder=new MediaRecorder(stream,mime?{mimeType:mime}:undefined); }
+  catch(e){ try{ recorder=new MediaRecorder(stream); }catch(e2){ releaseMic(); $('status').textContent='このブラウザでは録音を始められませんでした。Chrome や Safari の最新版で開いてください。'; return; } }
   recorder.ondataavailable=e=>{ if(e.data.size) chunks.push(e.data); };
   recorder.onstop=onRecStop; recorder.start();
   recStart=performance.now();
@@ -465,18 +486,49 @@ async function onRecStop(){
   clearInterval(timerId);
   $('recBtn').classList.remove('recording'); $('recLabel').textContent='録音';
   if($('syncModel').checked && modelReady) model.pause();
-  lastBlob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
+  releaseMic();
+  const blob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
   const dur=(performance.now()-recStart)/1000;
-  $('playMine').disabled=false; $('toggleMine').disabled=false; $('saveBtn').disabled=false;
+  if(!blob.size || dur<0.35){ $('status').textContent='短すぎたので録音しませんでした。録音ボタンを押して話し、話し終わったらもう一度押してください。'; return; }
+  addTake({blob,saved:false,label:''});
   $('status').textContent='録音しました（'+fmt(dur)+'）';
-  await loadMine(lastBlob);
+  await showTake();
   if($('autoPlay').checked) playMine();
 }
 function playMine(from){
   if(!lastUrl) return; model.pause();
   const r=+$('mineRate').value; mine.defaultPlaybackRate=r; mine.playbackRate=r;
-  mine.currentTime=typeof from==='number'?from:0; mine.play();
+  mine.currentTime=typeof from==='number'?from:0;
+  const p=mine.play();
+  if(p) p.catch(()=>{ $('status').textContent='自動では再生できませんでした。「▶ 再生」を押してください。'; });
   $('status').textContent='▶ 再生中…'+(r!==1?'（'+r+'×）':'');
+}
+
+/* 録音の履歴：今の録音と、その前の5回分まで。間違えて録り直しても「↶ 戻す」で前の録音に戻れる（ページを閉じると消える） */
+const MAX_BACK=5;
+let takes=[], takeIdx=-1; // takes[i] = {blob, saved, label}
+function addTake(t){
+  takes.push(t); if(takes.length>MAX_BACK+1) takes.shift();
+  takeIdx=takes.length-1;
+}
+async function showTake(){
+  const t=takes[takeIdx]; if(!t) return;
+  lastBlob=t.blob;
+  $('playMine').disabled=false; $('toggleMine').disabled=false; $('saveBtn').disabled=t.saved;
+  renderTakeNav();
+  await loadMine(t.blob,t.label);
+}
+function renderTakeNav(){
+  const n=takes.length, show=n>1;
+  $('takeNav').style.display=show?'inline-flex':'none';
+  $('prevTake').disabled=takeIdx<=0; $('nextTake').disabled=takeIdx>=n-1;
+  $('takePos').textContent=(takeIdx===n-1?'いちばん新しい録音':(n-1-takeIdx)+' 回前の録音')+'（'+(takeIdx+1)+'/'+n+'）';
+}
+async function moveTake(d){
+  const i=takeIdx+d; if(i<0||i>=takes.length) return;
+  mine.pause(); takeIdx=i; await showTake();
+  const t=takes[takeIdx];
+  $('status').textContent=(takeIdx===takes.length-1?'いちばん新しい録音に進みました':(takes.length-1-takeIdx)+' 回前の録音に戻しました')+(t.saved?'（保存済み）':'');
 }
 
 /* 自分の声の波形。録音（webm）はそのままだと長さが分からず途中から再生しにくいので、
@@ -548,6 +600,8 @@ $('recBtn').onclick=toggleRec;
 $('toggleMine').onclick=toggleMine;
 $('playMine').onclick=()=>playMine(0);
 $('saveBtn').onclick=saveCurrent;
+$('prevTake').onclick=()=>moveTake(-1);
+$('nextTake').onclick=()=>moveTake(1);
 
 async function saveCurrent(){
   if(!lastBlob) return;
@@ -558,6 +612,7 @@ async function saveCurrent(){
   const markName = g&&g.name ? g.name+' ' : '';
   await dbPut('recs',{name:markName+d.toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}),
     blob:lastBlob,type:lastBlob.type,created:d.getTime(),projectId:cur.id,trackId:trk()?trk().id:undefined});
+  if(takes[takeIdx]) takes[takeIdx].saved=true;
   $('saveBtn').disabled=true; toast('「'+cur.name+'」に保存しました'); renderSaved();
 }
 async function renderSaved(){
@@ -576,12 +631,9 @@ async function renderSaved(){
       (ti>=0?`<span class="ptag" style="background:${tint(colorOf(ti)[0],.16)}">🎧 ${esc(baseName(cur.tracks[ti].name))}</span>`:'')+
       `<input class="nm"><audio controls src="${url}"></audio><button class="small op" title="上の「自分の声」の波形で開いて、好きな所から再生">〰 波形で開く</button><a download title="ファイルとしてダウンロード" style="text-decoration:none">⬇</a><button class="x" title="削除">✕</button>`;
     li.querySelector('.op').onclick=async()=>{
-      if(!$('saveBtn').disabled){
-        const ok=await ask('保存していない録音があります','開くと、いま録った（まだ保存していない）録音は消えます。',[['開く',true,'primary'],['キャンセル',false]]);
-        if(!ok) return;
-      }
-      lastBlob=r.blob; $('saveBtn').disabled=true; $('playMine').disabled=false; $('toggleMine').disabled=false;
-      await loadMine(r.blob,'保存した録音「'+nm.value+'」');
+      // 今の録音は履歴に残るので、保存していなくても「↶ 戻す」で戻れる
+      mine.pause(); addTake({blob:r.blob,saved:true,label:'保存した録音「'+nm.value+'」'});
+      await showTake();
       $('mineArea').scrollIntoView({behavior:'smooth',block:'center'}); playMine();
     };
     const nm=li.querySelector('.nm'); nm.value=r.name;
@@ -900,6 +952,7 @@ function renderMarks(){
 /* ---------- ショートカット ---------- */
 document.addEventListener('keydown',e=>{
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName) || $('modal').style.display==='flex') return;
+  if((e.ctrlKey||e.metaKey) && !e.altKey && /^[zy]$/i.test(e.key)){ e.preventDefault(); moveTake(e.key.toLowerCase()==='y'||e.shiftKey?1:-1); return; }
   if(e.metaKey||e.ctrlKey||e.altKey) return;
   const k=e.key;
   if(k===' '){ e.preventDefault(); toggleRec(); }
