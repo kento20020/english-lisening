@@ -158,7 +158,8 @@
         <div id="status">ボタンを押して話し、もう一度押すとすぐ再生されます。</div>
         <div id="meter"><i></i></div>
         <div class="btns">
-          <button id="playMine" disabled>▶ もう一度聞く <kbd>P</kbd></button>
+          <button id="toggleMine" class="primary" disabled>▶ 再生 <kbd>O</kbd></button>
+          <button id="playMine" disabled>↺ 最初から <kbd>P</kbd></button>
           <button id="saveBtn" disabled>★ 保存 <kbd>S</kbd></button>
           <span class="grp">速度
             <select id="mineRate">
@@ -230,7 +231,7 @@
   </section>
 
   <div class="help">
-    ショートカット：<kbd>Space</kbd> 録音／停止　<kbd>P</kbd> 自分の声を再生　<kbd>S</kbd> 保存
+    ショートカット：<kbd>Space</kbd> 録音／停止　<kbd>O</kbd> 自分の声 再生／停止　<kbd>P</kbd> 自分の声を最初から　<kbd>S</kbd> 保存
     <kbd>Enter</kbd> お手本 再生／一時停止　<kbd>M</kbd> 印をつける　<kbd>N</kbd> 選択中の印に名前　<kbd>1</kbd>〜<kbd>9</kbd> その印から再生<br>
     <kbd>←</kbd><kbd>→</kbd> 3秒移動　<kbd>,</kbd><kbd>.</kbd> 速度 遅く／速く　<kbd>↑</kbd><kbd>↓</kbd> お手本の音量　<kbd>[</kbd><kbd>]</kbd> 前／次の音源<br>
     ヒント：お手本と同時に録音するときはイヤホンを使うと、お手本の音が録音に入りません。データはこのブラウザの中に保存されます。大事なプロジェクトは「書き出し」でバックアップしてください。
@@ -466,7 +467,7 @@ async function onRecStop(){
   if($('syncModel').checked && modelReady) model.pause();
   lastBlob=new Blob(chunks,{type:recorder.mimeType||'audio/webm'});
   const dur=(performance.now()-recStart)/1000;
-  $('playMine').disabled=false; $('saveBtn').disabled=false;
+  $('playMine').disabled=false; $('toggleMine').disabled=false; $('saveBtn').disabled=false;
   $('status').textContent='録音しました（'+fmt(dur)+'）';
   await loadMine(lastBlob);
   if($('autoPlay').checked) playMine();
@@ -534,9 +535,18 @@ $('mineWaveWrap').addEventListener('mousemove',e=>{
 });
 $('mineWaveWrap').addEventListener('mouseleave',()=>{ mineHover=null; });
 mine.onended=()=>{ $('status').textContent='再生終了。もう一度録るなら Space / 録音ボタン'; };
+/* 自分の声の 再生／停止（止めた所から続きを再生。最後まで聞いたあとは頭から） */
+function toggleMine(){
+  if(!lastUrl) return;
+  if(!mine.paused){ mine.pause(); $('status').textContent='停止（'+fmt(mine.currentTime)+'）。もう一度押すと続きから再生'; return; }
+  playMine(mine.ended||mine.currentTime>=mineLen()-0.05 ? 0 : mine.currentTime);
+}
+mine.onplay =()=>{ $('toggleMine').innerHTML='❚❚ 停止 <kbd>O</kbd>'; };
+mine.onpause=()=>{ $('toggleMine').innerHTML='▶ 再生 <kbd>O</kbd>'; if(!mine.ended && $('status').textContent.startsWith('▶ 再生中')) $('status').textContent='停止（'+fmt(mine.currentTime)+'）'; };
 $('mineRate').onchange=()=>{ mine.playbackRate=+$('mineRate').value; };
 $('recBtn').onclick=toggleRec;
-$('playMine').onclick=playMine;
+$('toggleMine').onclick=toggleMine;
+$('playMine').onclick=()=>playMine(0);
 $('saveBtn').onclick=saveCurrent;
 
 async function saveCurrent(){
@@ -570,7 +580,7 @@ async function renderSaved(){
         const ok=await ask('保存していない録音があります','開くと、いま録った（まだ保存していない）録音は消えます。',[['開く',true,'primary'],['キャンセル',false]]);
         if(!ok) return;
       }
-      lastBlob=r.blob; $('saveBtn').disabled=true; $('playMine').disabled=false;
+      lastBlob=r.blob; $('saveBtn').disabled=true; $('playMine').disabled=false; $('toggleMine').disabled=false;
       await loadMine(r.blob,'保存した録音「'+nm.value+'」');
       $('mineArea').scrollIntoView({behavior:'smooth',block:'center'}); playMine();
     };
@@ -893,7 +903,8 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey) return;
   const k=e.key;
   if(k===' '){ e.preventDefault(); toggleRec(); }
-  else if(k==='p'||k==='P'){ playMine(); }
+  else if(k==='p'||k==='P'){ playMine(0); }
+  else if(k==='o'||k==='O'){ toggleMine(); }
   else if(k==='s'||k==='S'){ if(!$('saveBtn').disabled) saveCurrent(); }
   else if(k==='Enter'){ e.preventDefault(); toggleModel(); }
   else if(k==='m'||k==='M'){ addMarker(model.currentTime); }
